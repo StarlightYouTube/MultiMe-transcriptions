@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Ticket Vault</title>
+<style>
+  /* full-viewport layout */
+  :root{
+    --bg1:#ff6b6b;
+    --bg2:#5f27cd;
+    --bg3:#54a0ff;
+  }
+  html,body,#app{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,"Helvetica Neue",Arial;}
+  body{
+    overflow:hidden;
+    position:relative;
+    color:white;
+  }
+
+  /* moving gradient background */
+  .gradient {
+    position:fixed;
+    inset:0;
+    z-index:0;
+    background: linear-gradient(120deg,var(--bg1),var(--bg2),var(--bg3));
+    background-size: 600% 600%;
+    animation: gradientShift 18s ease infinite;
+    filter: blur(18px) saturate(1.1);
+    transform: translateZ(0);
+  }
+  @keyframes gradientShift {
+    0%{background-position:0% 50%}
+    50%{background-position:100% 50%}
+    100%{background-position:0% 50%}
+  }
+
+  /* particles canvas sits above gradient */
+  #particles {
+    position:fixed;inset:0;z-index:1;pointer-events:none;
+  }
+
+  /* main UI */
+  .ui {
+    position:relative;z-index:2;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:40px;
+    box-sizing:border-box;
+  }
+
+  .card {
+    width:100%;
+    max-width:980px;
+    background: rgba(0,0,0,0.28);
+    border-radius:16px;
+    padding:20px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+    backdrop-filter: blur(6px) saturate(1.2);
+    border: 1px solid rgba(255,255,255,0.04);
+  }
+
+  .top {
+    display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px;
+  }
+  h1{margin:0;font-size:20px;letter-spacing:0.4px}
+  .desc{opacity:0.85;font-size:13px}
+
+  .controls{display:flex;gap:8px;align-items:center}
+  input[type="text"],input[type="password"]{
+    background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.06);color:white;padding:8px 10px;border-radius:8px;
+    outline:none;font-size:13px;
+  }
+  button{
+    background:linear-gradient(90deg, rgba(255,255,255,0.12), rgba(255,255,255,0.06));
+    color:white;padding:8px 12px;border-radius:10px;border:0;cursor:pointer;font-weight:600;
+    transition:transform .12s ease;
+  }
+  button:active{transform:translateY(1px)}
+  .muted{opacity:0.75;font-size:13px}
+
+  /* transcript area */
+  .transcripts { margin-top:16px; display:grid; gap:10px; grid-template-columns: 1fr 340px; }
+  .list { background:rgba(0,0,0,0.2); padding:10px; border-radius:10px; max-height:420px; overflow:auto; }
+  .detail { background:rgba(0,0,0,0.12); padding:12px; border-radius:10px; max-height:420px; overflow:auto; }
+
+  .ticket { padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03); margin-bottom:8px; cursor:pointer; }
+  .ticket:hover{transform:translateY(-3px); transition:transform .15s ease}
+  .msg { margin-bottom:8px; font-size:13px; }
+  .meta { font-size:12px; opacity:0.8; margin-bottom:8px; }
+
+  /* small responsive */
+  @media (max-width:900px){
+    .transcripts{grid-template-columns:1fr; }
+    .controls{flex-direction:column; align-items:stretch;}
+  }
+
+  /* subtle glass for footer */
+  .footer { margin-top:12px; text-align:right; opacity:0.85; font-size:12px;}
+</style>
+</head>
+<body>
+  <div class="gradient" aria-hidden="true"></div>
+  <canvas id="particles"></canvas>
+
+  <div id="app" class="ui">
+    <div class="card">
+      <div class="top">
+        <div>
+          <h1>Ticket Vault</h1>
+          <div class="desc">Securely store and view Discord ticket transcripts (admin view only).</div>
+        </div>
+        <div class="controls">
+          <input id="user" placeholder="admin user" type="text" />
+          <input id="pass" placeholder="password" type="password" />
+          <button id="loginBtn">Login</button>
+        </div>
+      </div>
+
+      <div class="transcripts">
+        <div class="list" id="list">
+          <div class="muted">No transcripts loaded. Log in as admin.</div>
+        </div>
+        <div class="detail" id="detail">
+          <div class="muted">Select a ticket on the left to view the transcript here.</div>
+        </div>
+      </div>
+
+      <div class="footer muted">Make sure your server uses HTTPS and strong credentials. Don't store user data without consent.</div>
+    </div>
+  </div>
+
+<script>
+/* ---------- particles ---------- */
+const canvas = document.getElementById('particles');
+const ctx = canvas.getContext('2d');
+let particles = [];
+function resize() {
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function rand(min,max){return Math.random()*(max-min)+min}
+
+class P{
+  constructor(){
+    this.x = rand(0,canvas.width);
+    this.y = rand(0,canvas.height);
+    this.vx = rand(-0.25,0.25);
+    this.vy = rand(-0.25,0.25);
+    this.r = rand(0.6,2.6);
+    this.alpha = rand(0.2,0.9);
+  }
+  step(){
+    this.x += this.vx;
+    this.y += this.vy;
+    if(this.x < -10) this.x = canvas.width+10;
+    if(this.x > canvas.width+10) this.x = -10;
+    if(this.y < -10) this.y = canvas.height+10;
+    if(this.y > canvas.height+10) this.y = -10;
+  }
+  draw(){
+    ctx.beginPath();
+    ctx.globalAlpha = this.alpha;
+    ctx.arc(this.x,this.y,this.r,0,Math.PI*2);
+    ctx.fill();
+  }
+}
+function initParticles(n=120){
+  particles = [];
+  for(let i=0;i<n;i++) particles.push(new P());
+}
+initParticles(Math.round((canvas.width*canvas.height)/70000)+80);
+
+function animate(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // soft glow style (colors come from computed gradient)
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for(let p of particles){ p.step(); p.draw(); }
+  // draw lines between close particles
+  for(let i=0;i<particles.length;i++){
+    for(let j=i+1;j<particles.length;j++){
+      let a = particles[i], b = particles[j];
+      let dx = a.x-b.x, dy=a.y-b.y;
+      let d2 = dx*dx+dy*dy;
+      if(d2 < 9000){
+        let alpha = 0.12*(1 - (d2/9000));
+        ctx.beginPath();
+        ctx.globalAlpha = alpha;
+        ctx.moveTo(a.x,a.y);
+        ctx.lineTo(b.x,b.y);
+        ctx.stroke();
+      }
+    }
+  }
+  requestAnimationFrame(animate);
+}
+animate();
+
+/* ---------- UI + auth + API calls ---------- */
+
+let token = null;
+const loginBtn = document.getElementById('loginBtn');
+loginBtn.addEventListener('click', async ()=>{
+  const user = document.getElementById('user').value.trim();
+  const pass = document.getElementById('pass').value;
+  if(!user || !pass) return alert('enter credentials');
+  loginBtn.disabled = true;
+  try{
+    const res = await fetch('/api/auth/login',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username:user,password:pass})
+    });
+    if(!res.ok) throw new Error('Login failed');
+    const json = await res.json();
+    token = json.token;
+    await loadTranscripts();
+  }catch(e){
+    alert('Login error: '+e.message);
+  }finally{ loginBtn.disabled=false; }
+});
+
+async function loadTranscripts(){
+  const listEl = document.getElementById('list');
+  listEl.innerHTML = '<div class="muted">Loading...</div>';
+  try{
+    const res = await fetch('/api/transcripts',{headers:{Authorization:'Bearer '+token}});
+    if(res.status===401) { listEl.innerHTML='<div class="muted">Unauthorized</div>'; return; }
+    const arr = await res.json();
+    if(!Array.isArray(arr) || arr.length===0){
+      listEl.innerHTML='<div class="muted">No transcripts found.</div>'; return;
+    }
+    listEl.innerHTML = '';
+    arr.sort((a,b)=> new Date(b.createdAt)-new Date(a.createdAt));
+    for(const t of arr){
+      const div = document.createElement('div'); div.className='ticket';
+      div.innerHTML = `<div style="display:flex;justify-content:space-between"><strong>#${t.ticketId||t._id}</strong><span class="muted">${new Date(t.createdAt).toLocaleString()}</span></div>
+                       <div class="meta muted">${t.guildId||''} — ${t.channelId||''}</div>
+                       <div class="muted" style="font-size:13px">${(t.messages?.slice(-1)[0]?.content||'—').slice(0,140)}</div>`;
+      div.onclick = ()=> showDetail(t);
+      listEl.appendChild(div);
+    }
+  }catch(err){
+    listEl.innerHTML = '<div class="muted">Error loading</div>';
+    console.error(err);
+  }
+}
+
+function showDetail(t){
+  const detail = document.getElementById('detail');
+  detail.innerHTML = `<div class="meta"><strong>Ticket:</strong> ${t.ticketId||t._id} — <span class="muted">${t.guildId||''} / ${t.channelId||''}</span></div>`;
+  if(!t.messages || t.messages.length===0){ detail.innerHTML += '<div class="muted">No messages</div>'; return; }
+  for(const m of t.messages){
+    const mdiv = document.createElement('div'); mdiv.className='msg';
+    mdiv.innerHTML = `<div style="font-weight:700">${escapeHtml(m.author || 'unknown')} <span class="muted" style="font-weight:400"> — ${new Date(m.ts).toLocaleString()}</span></div>
+                      <div>${escapeHtml(m.content || '')}</div>`;
+    detail.appendChild(mdiv);
+  }
+}
+
+/* small escape to avoid injecting HTML in UI. Still sanitize on backend! */
+function escapeHtml(s=''){
+  return String(s).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; });
+}
+</script>
+</body>
+</html>
